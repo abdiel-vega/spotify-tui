@@ -1,4 +1,12 @@
+from functools import lru_cache
+
+import requests
+
+from api.now_playing import NowPlaying
 from auth.spotify_auth import get_spotify_client
+
+NAME = "Spotify"
+KEYS = frozenset("pnbfrvs")
 
 # get authenticated client
 # every function below will use this client instance
@@ -64,12 +72,31 @@ def play_track_in_context(track_uri: str):
 
 # --- now playing ---
 
-def get_current_track():
-    """
-    returns the full playback state from Spotify.
-    the rest of the app will pull what's needed from this source.
-    """
-    return sp.current_playback()
+@lru_cache(maxsize=4)
+def download_cover(url: str) -> bytes:
+    response = requests.get(url, timeout=10)
+    response.raise_for_status()
+    return response.content
+
+def get_current_track() -> NowPlaying | None:
+    playback = sp.current_playback()
+    item = playback and playback.get("item")
+    if not item:
+        return None
+
+    album = item.get("album", {})
+    images = album.get("images")
+    return NowPlaying(
+        title=item["name"],
+        artist=", ".join(a["name"] for a in item.get("artists", [])),
+        album=album.get("name", ""),
+        position_ms=playback.get("progress_ms") or 0,
+        duration_ms=item.get("duration_ms", 0),
+        is_playing=playback.get("is_playing", False),
+        cover=download_cover(images[0]["url"]) if images else None,
+        shuffle=playback.get("shuffle_state", False),
+        repeat=playback.get("repeat_state", "off"),
+    )
 
 
 # --- search ---
@@ -80,9 +107,3 @@ def search(query: str, search_type: str = "track", limit: int = 10):
     limit controls how many results come back per type (max 50).
     """
     return sp.search(q=query, type=search_type, limit=limit)
-
-if __name__ == "__main__":
-    import json
-
-    track = get_current_track()
-    print(json.dumps(track, indent=2))

@@ -1,13 +1,10 @@
 from rich.console import Console
 from rich.layout import Layout
-from rich.panel import Panel
-from rich.live import Live
 from rich.text import Text
 from rich.align import Align 
 import re
-import time
 
-from api.spotify_client import get_current_track
+from api.now_playing import NowPlaying
 from ui.ascii_art import get_ascii_art
 
 console = Console(force_terminal=True, color_system="truecolor")
@@ -36,7 +33,19 @@ def strip_emojis(text: str) -> str:
     """remove emoji characters that cause terminal width miscalculations."""
     return _EMOJI_RE.sub("", text).strip()
 
-def build_commands_panel(search_active: bool = False, result_count: int = 0) -> Text:
+# every command the TUI knows: key, argument, label
+# the strip shows the ones the current music app supports
+COMMANDS = [
+    ("p", "",         "play/pause"),
+    ("n", "",         "next"),
+    ("b", "",         "previous"),
+    ("f", "",         "shuffle"),
+    ("r", "",         "repeat"),
+    ("v", " <0-100>", "volume"),
+    ("s", " <query>", "search"),
+]
+
+def build_commands_panel(keys: frozenset, search_active: bool = False, result_count: int = 0) -> Text:
     """
     commands strip changes when search results are showing
     numbers select a track, Esc or c clears results
@@ -50,13 +59,11 @@ def build_commands_panel(search_active: bool = False, result_count: int = 0) -> 
             justify="center",
         )
     return Text.assemble(
-        ("p", "bold green"),  (" play/pause    ", "dim"),
-        ("n", "bold green"),  (" next    ", "dim"),
-        ("b", "bold green"),  (" previous    ", "dim"),
-        ("f", "bold green"),  (" shuffle    ", "dim"),
-        ("r", "bold green"),  (" repeat    ", "dim"),
-        ("v", "bold green"), (" <0-100>", "bold green"), (" volume    ", "dim"),
-        ("s", "bold green"), (" <query>", "bold green"), (" search    ", "dim"),
+        *(
+            part
+            for key, argument, label in COMMANDS if key in keys
+            for part in ((key + argument, "bold green"), (f" {label}    ", "dim"))
+        ),
         ("q", "bold red"),    (" quit", "dim"),
         justify="center",
     )
@@ -69,34 +76,21 @@ def format_duration(ms: int) -> str:
     return f"{minutes}:{remaining:02d}"
 
 
-def build_display(data: dict, input_buffer: str = "", search_results=None, search_query: str = "") -> Layout:
+def build_display(track: NowPlaying, keys: frozenset, input_buffer: str = "", search_results=None, search_query: str = "") -> Layout:
     """
-    takes the raw Spotify playback dict and builds a display panel
-    containing track metadata. this function is called every second
-    by the live display loop below.
+    builds the whole screen for one refresh. `keys` are the commands
+    the current music app supports.
     """
-    # --- pull data from the playback dict ---
-    song_name   = data.get("item", {}).get("name", "unknown")
-    artists     = data.get("item", {}).get("artists", [])
-    artist_str  = ", ".join([a.get('name', '') for a in artists])
-    album       = data.get('item', {}).get('album', {})
-    album_name  = album.get('name', 'unknown')
-    release_yr  = album.get('release_date', '????')[:4]
-    progress_ms = data.get('progress_ms', 0)
-    duration_ms = data.get('item', {}).get('duration_ms', 0)
-    is_playing  = data.get('is_playing', False)
-    image_url   = album.get("images", [{}])[0].get("url", None)
-
     # --- build metadata panel (top) ---
     # format the progress as a fraction of total duration (0.0 - 1.0)
     # Rich Progress Bar requires a float between 0.0 and 1.0
-    progress_pct = (progress_ms / duration_ms * 100) if duration_ms > 0 else 0
+    progress_pct = (track.position_ms / track.duration_ms * 100) if track.duration_ms > 0 else 0
 
     # build progress bar as Text segments
     bar_width  = 30
     filled     = int(bar_width * progress_pct / 100)
-    play_icon  = "▶  " if is_playing else "⏸  "
-    play_color = "green" if is_playing else "yellow"
+    play_icon  = "▶  " if track.is_playing else "⏸  "
+    play_color = "green" if track.is_playing else "yellow"
 
     # --- right panel: search results or track info ---
     if search_results is not None:
@@ -142,22 +136,22 @@ def build_display(data: dict, input_buffer: str = "", search_results=None, searc
         # normal now-playing info view
         right_content = Text.assemble(
             ("\n\n\n", ""),
-            (f"{song_name}\n", "bold white"),
-            (f"{artist_str}\n", "green"),
-            (f"{album_name}\n\n", "dim"),
+            (f"{track.title}\n", "bold white"),
+            (f"{track.artist}\n", "green"),
+            (f"{track.album}\n\n", "dim"),
             ("█" * filled, "green"),
             ("░" * (bar_width - filled), "dim"),
             ("\n\n", ""),
             (play_icon, play_color),
-            (f"{format_duration(progress_ms)} / {format_duration(duration_ms)}", "white"),
+            (f"{format_duration(track.position_ms)} / {format_duration(track.duration_ms)}", "white"),
             justify="left",
         )
 
     # --- build ascii art panel (bottom) ---
-    if image_url:
+    if track.cover:
         # get_ascii_art returns raw ANSI string
         # Text.from_ansi() tells Rich to preserve existing color codes rather than treating them as Rich markup or plain text
-        art_content = Text.from_ansi(get_ascii_art(image_url, columns=64))
+        art_content = Text.from_ansi(get_ascii_art(track.cover, columns=64))
     else:
         art_content = Text("No album art available", style="dim")
 
@@ -189,6 +183,7 @@ def build_display(data: dict, input_buffer: str = "", search_results=None, searc
     result_count = len(search_results) if search_results else 0
     layout["commands"].update(
         Align.center(build_commands_panel(
+            keys,
             search_active=search_results is not None,
             result_count=result_count,
         ), vertical="middle")
@@ -196,31 +191,3 @@ def build_display(data: dict, input_buffer: str = "", search_results=None, searc
     layout["input"].update(Align.center(input_line, vertical="middle"))
 
     return layout
-    
-
-def show_now_playing():
-    """
-    Main display loop. Pulls Spotify every second and refreshes the layout.
-    """
-    # callback below runs every second
-    with Live(console=console, refresh_per_second=1, screen=True) as live:
-        try:
-            while True:
-                data = get_current_track()
-
-                if data is None:
-                    # nothing is playing
-                    live.update(Panel("[yellow]Now active playback detected.[/yellow]\nOpen Spotify and play something!",
-                        border_style="yellow"))
-                else:
-                    # build and display the panel
-                    live.update(build_display(data))
-
-                time.sleep(0.25) # wait before pulling Spotify again
-
-        except KeyboardInterrupt: # when Ctrl+C is pressed, we catch it here instead of letting
-            pass
-
-
-if __name__ == "__main__":
-    show_now_playing()

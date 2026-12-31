@@ -1,15 +1,17 @@
 <p align="center">
-  <img src="https://upload.wikimedia.org/wikipedia/commons/8/84/Spotify_icon.svg" alt="Spotify Logo" width="80"/>
+  <img src="https://upload.wikimedia.org/wikipedia/commons/8/84/Spotify_icon.svg" alt="Spotify logo" width="80"/>
+  &nbsp;&nbsp;
+  <img src="https://upload.wikimedia.org/wikipedia/commons/5/5f/Apple_Music_icon.svg" alt="Apple Music logo" width="80"/>
 </p>
 
-<h1 align="center">Spotify TUI</h1>
+<h1 align="center">Spotify / Apple Music TUI</h1>
 
 <p align="center">
-  <em>simple spotify terminal tui built with python</em>
+  <em>simple terminal tui for spotify and apple music, built with python</em>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.10%2B-blue?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+"/>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+"/>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows"/>
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License"/>
 </p>
@@ -18,141 +20,125 @@
 
 ## introduction
 
-This project is a **Python-based terminal user interface** that lets you control **Spotify playback**, search the catalog, and view the current playing song's album art all without leaving your terminal. It connects to your Spotify account via the Web API and renders a live, auto-refreshing dashboard with full-color ASCII album art, real-time track progress, and single-keypress controls.
+This project is a **Python-based terminal user interface** that shows what's playing and lets you control it without leaving your terminal. It works with **Spotify** or **Apple Music**, and you pick which one in a `.env` file. Both get the same live dashboard with full-color album art, track progress and single-keypress controls.
 
-The interface is built on Rich's alternate screen buffer for flicker-free rendering and uses a threaded input listener (`msvcrt`) to capture keypresses instantly, which means no Enter key required for common actions.
-
----
-
-## project structure
-
-```
-spotify-tui/
-├── main.py                  # entry point - tui commands & interactive loop
-├── api/
-│   └── spotify_client.py    # thin wrapper around spotipy for playback/search
-├── auth/
-│   └── spotify_auth.py      # OAuth2 (PKCE) setup via SpotifyOAuth
-├── ui/
-│   ├── display.py           # Rich layout builder — now-playing & search views
-│   └── ascii_art.py         # album cover → half-block ANSI art converter
-├── requirements.txt
-├── .env                     # spotify credentials (git-ignored)
-└── .gitignore
-```
+- **Apple Music** is controlled through Windows' own media controls, the same ones your keyboard's media keys use. There is no login and no API key.
+- **Spotify** is controlled through its Web API. It takes more setup, but adds search, volume, shuffle and repeat.
 
 ---
 
-## how the dependencies work
+## features
 
-| Package           | Role                                                                                                                                          |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| **spotipy**       | Authenticates with Spotify via OAuth 2.0 and wraps every Web API endpoint (playback, search, library) into simple Python methods.             |
-| **rich**          | Powers the live terminal UI: `Layout`, `Panel`, `Text`, and `Live` provide flicker-free, full-color rendering on the alternate screen buffer. |
-| **click**         | Defines the TUI command group (`run`, `play`, `pause`, `search`, etc.) with argument parsing and type validation.                             |
-| **Pillow**        | Opens and resizes album art images in memory so they can be converted pixel-by-pixel into ANSI color codes.                                   |
-| **requests**      | Downloads album cover images from Spotify's CDN for the ASCII art renderer.                                                                   |
-| **python-dotenv** | Loads `SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET`, and `SPOTIPY_REDIRECT_URI` from the `.env` file at startup.                               |
-| **ascii-magic**   | Bundled as a reference utility for ASCII art conversion (the project uses a custom half-block renderer for higher fidelity).                  |
+| Feature                             | Spotify | Apple Music |
+| ----------------------------------- | :-----: | :---------: |
+| Title, artist, album and album art  |   yes   |     yes     |
+| Live progress bar                   |   yes   |     yes     |
+| Play / pause                        |   yes   |     yes     |
+| Next / previous track               |   yes   |     yes     |
+| Shuffle                             |   yes   |     no      |
+| Repeat                              |   yes   |     no      |
+| Volume                              |   yes   |     no      |
+| Search tracks, albums and playlists |   yes   |     no      |
+| Works without a login or API key    |   no    |     yes     |
+
+The Apple Music app doesn't let other programs change shuffle or repeat, and Windows' media controls have no volume or search. The TUI hides the commands your music app doesn't support.
 
 ---
 
-## quick setup
+## setup
 
-### 1 · create a Spotify App
+You need Windows and Python 3.11 or newer.
 
-1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
-2. Click **Create App**.
-3. Set the **Redirect URI** to `http://127.0.0.1:8888/callback`.
-4. Note your **Client ID** and **Client Secret**.
-
-### 2 · clone & configure
+### 1 · clone & install
 
 ```bash
-git clone https://github.com/<your-username>/spotify-tui.git
+git clone https://github.com/abdiel-vega/spotify-tui.git
 cd spotify-tui
-```
 
-Create a `.env` file in the project root:
-
-```env
-SPOTIPY_CLIENT_ID=your_client_id_here
-SPOTIPY_CLIENT_SECRET=your_client_secret_here
-SPOTIPY_REDIRECT_URI=http://127.0.0.1:8888/callback
-```
-
-### 3 · set up python virtual vnvironment (venv)
-
-```bash
-# create and activate a venv
+# create and activate a virtual environment
 python -m venv venv
-venv\Scripts\activate        # Windows
-# source venv/bin/activate   # macOS / Linux
+venv\Scripts\activate
 
 # install dependencies
 pip install -r requirements.txt
 ```
 
-### 4 · authenticate & launch
+Then follow the steps for your music app.
+
+### 2a · Apple Music
+
+1. Install the [Apple Music app](https://apps.microsoft.com/detail/9PFHDD62MXS1) from the Microsoft Store and sign in.
+2. Play a song in it.
+3. Launch the TUI:
 
 ```bash
-# first run opens a browser for Spotify login (token is cached after that)
 python main.py run
 ```
 
-> **note:** Spotify requires an active playback session on at least one device. Open the Spotify desktop or mobile app and start playing something before launching the CLI.  
+Apple Music is the default, so it doesn't need a `.env` file. The TUI only sees the desktop app, not Apple Music in a browser.
 
-> **note:** When in virtual environment, type `deactivate` to exit.
+### 2b · Spotify
+
+Spotify requires the owner of the developer app to have [Spotify Premium](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security).
+
+1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and click **Create App**.
+2. Set the **Redirect URI** to `http://127.0.0.1:8888/callback`.
+3. Copy your **Client ID** and **Client Secret** into a `.env` file in the project root:
+
+```env
+MUSIC_APP=spotify
+SPOTIPY_CLIENT_ID=your_client_id_here
+SPOTIPY_CLIENT_SECRET=your_client_secret_here
+SPOTIPY_REDIRECT_URI=http://127.0.0.1:8888/callback
+```
+
+4. Open Spotify on any device and play a song.
+5. Launch the TUI. The first run opens a browser to log in, and the token is cached after that:
+
+```bash
+python main.py run
+```
+
+### switching between them
+
+Change `MUSIC_APP` in `.env` to `apple` or `spotify` and start the TUI again.
 
 ---
 
-## feature showcase
+## controls
 
-### live ASCII album art
+These run the moment you press the key, no Enter needed:
 
-Album covers are downloaded and rendered in **true-color ANSI** using the Unicode half-block character (`▀`). Each terminal character encodes two pixel rows, foreground for the top pixel, and background for the bottom, doubling the effective resolution. Results are LRU-cached so art only re-renders on track change.
+| Key | Action                                          | Works with           |
+| --- | ----------------------------------------------- | -------------------- |
+| `p` | Toggle play / pause                             | Spotify, Apple Music |
+| `n` | Skip to next track                              | Spotify, Apple Music |
+| `b` | Go to previous track                            | Spotify, Apple Music |
+| `f` | Toggle shuffle on / off                         | Spotify              |
+| `r` | Cycle repeat mode (off → context → track → off) | Spotify              |
+| `q` | Quit the TUI                                    | Spotify, Apple Music |
 
-### real-time now playing
+Type these and press Enter:
 
-The dashboard auto-refreshes 4 times per second, showing:
-- **Track name**, **artist(s)**, and **album**
-- A **progress bar** with elapsed / total duration
-- Current **play / pause** state indicator
+| Command     | Action                                              | Works with |
+| ----------- | --------------------------------------------------- | ---------- |
+| `v <0-100>` | Set volume to a specific percentage                 | Spotify    |
+| `s <query>` | Search for tracks, albums and playlists             | Spotify    |
+| `<number>`  | Play that search result                             | Spotify    |
+| `c`         | Clear search results and return to now-playing view | Spotify    |
 
-### instant keyboard controls
+### standalone commands
 
-Single-keypress commands execute the moment you press the key, no Enter needed:
-
-| Key | Action                                          |
-| --- | ----------------------------------------------- |
-| `p` | Toggle play / pause                             |
-| `n` | Skip to next track                              |
-| `b` | Go to previous track                            |
-| `f` | Toggle shuffle on / off                         |
-| `r` | Cycle repeat mode (off → context → track → off) |
-| `q` | Quit the TUI                                    |
-
-Multi-character commands (press Enter to submit):
-
-| Command | Action |
-|---------|--------|
-| `v <0-100>` | Set volume to a specific percentage |
-| `s <query>` | Search for tracks, albums, and playlists |
-| `c` | Clear search results and return to now-playing view |
-
-### unified search
-
-Type `s <query>` to search across **tracks**, **albums**, and **playlists** simultaneously. Results are displayed as a numbered list with color-coded type badges. Enter the result number to start playback immediately.
-
-### standalone Commands
-
-Every action is also available as a one-shot TUI command for scripting or quick use:
+Every action is also a one-shot command for scripting or quick use:
 
 ```bash
+# both apps
 python main.py play
 python main.py pause
 python main.py next
 python main.py previous
+
+# spotify only
 python main.py volume 75
 python main.py shuffle --on
 python main.py repeat track
@@ -161,15 +147,60 @@ python main.py search "Daft Punk" --type all --limit 10
 
 ---
 
-## required Spotify scopes
+## how it works
 
-The app requests only the permissions it needs:
+### live album art
 
-| Scope | Purpose |
-|-------|---------|
-| `user-read-playback-state` | Read current track, progress, shuffle/repeat state |
-| `user-modify-playback-state` | Play, pause, skip, set volume, toggle shuffle/repeat |
-| `user-read-currently-playing` | Get the currently playing track |
-| `playlist-read-private` | Access private playlists in search results |
-| `user-library-read` | Read saved library data |
+Album covers are rendered in **true-color ANSI** using the Unicode half-block character (`▀`). Each terminal character holds two pixel rows, the foreground color for the top pixel and the background color for the bottom one, which doubles the vertical resolution. Results are cached, so the art only re-renders when the track changes.
 
+### flicker-free screen, instant keys
+
+The interface refreshes 4 times per second on Rich's alternate screen buffer. A background thread reads keypresses with `msvcrt`, which is why common actions don't need Enter.
+
+### one screen, two music apps
+
+Each music app has its own client in `api/`. Both return the same `NowPlaying` record and list the keys they support, so the screen doesn't need to know which app is playing.
+
+### project structure
+
+```
+spotify-tui/
+├── main.py                      # entry point - tui commands & interactive loop
+├── api/
+│   ├── player.py                # picks the music app from MUSIC_APP
+│   ├── now_playing.py           # the record both clients return
+│   ├── apple_music_client.py    # Apple Music through Windows' media controls
+│   └── spotify_client.py        # Spotify through spotipy
+├── auth/
+│   └── spotify_auth.py          # Spotify OAuth setup
+├── ui/
+│   ├── display.py               # Rich layout builder - now-playing & search views
+│   └── ascii_art.py             # album cover → half-block ANSI art converter
+├── requirements.txt
+└── .env                         # music app & spotify credentials (git-ignored)
+```
+
+### dependencies
+
+| Package           | Role                                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| **rich**          | Draws the live terminal UI.                                                                              |
+| **click**         | Defines the commands (`run`, `play`, `pause`, `search`, etc.) and checks their arguments.                |
+| **Pillow**        | Opens and resizes album covers so they can be turned into ANSI colors.                                   |
+| **winrt**         | Reads and controls the Apple Music app through Windows' media controls.                                  |
+| **spotipy**       | Logs in to Spotify and wraps its Web API.                                                                |
+| **requests**      | Downloads album covers from Spotify.                                                                     |
+| **python-dotenv** | Loads the settings in `.env`.                                                                            |
+| **ascii-magic**   | Bundled as a reference for ASCII art conversion. The project uses its own half-block renderer.           |
+
+### Spotify scopes
+
+The Spotify login asks for these permissions:
+
+| Scope                         | Purpose                                              |
+| ----------------------------- | ---------------------------------------------------- |
+| `user-read-playback-state`    | Read current track, progress, shuffle/repeat state   |
+| `user-modify-playback-state`  | Play, pause, skip, set volume, toggle shuffle/repeat |
+| `user-read-currently-playing` | Get the currently playing track                      |
+| `playlist-read-private`       | Access private playlists in search results           |
+| `user-library-read`           | Read saved library data                              |

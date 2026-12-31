@@ -1,13 +1,12 @@
-import requests
 from PIL import Image
 from io import BytesIO
 from functools import lru_cache
 
 
 @lru_cache(maxsize=4)
-def get_ascii_art(image_url: str, columns: int = 64) -> str:
+def get_ascii_art(cover: bytes, columns: int = 64) -> str:
     """
-    downloads a Spotify album art image and converts it to a half-block
+    converts an album cover (the bytes of an image file) to a half-block
     ANSI string using the ▀ character
 
     each terminal character carries 2 rows of pixel color, the top pixel
@@ -15,9 +14,7 @@ def get_ascii_art(image_url: str, columns: int = 64) -> str:
     this doubles the effective vertical resolution compared to normal ASCII art,
     making the image look significantly more detailed at the same column count.
     """
-    # download image into memory
-    response = requests.get(image_url)
-    img = Image.open(BytesIO(response.content)).convert("RGB")
+    img = Image.open(BytesIO(cover)).convert("RGB")
 
     # calculate height preserving the image's square aspect ratio.
     # terminal characters are roughly twice as tall as they are wide,

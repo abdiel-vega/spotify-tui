@@ -7,17 +7,16 @@ import msvcrt
 from rich.live import Live
 from rich.panel import Panel
 
-from api.spotify_client import (
-    play, pause, next_track, previous_track,
-    set_volume, toggle_shuffle, toggle_repeat,
-    search, play_uri, play_context_uri, play_track_in_context, get_current_track,
-)
-from ui.display import build_display, console
+from api.player import player
+from ui.display import COMMANDS, build_display, console
 
 
 # single-character commands that execute the moment the key is pressed.
 # no enter required = instant feedback
-INSTANT_COMMANDS = {'p', 'n', 'b', 'f', 'r', 'q'}
+INSTANT_COMMANDS = (player.KEYS & set("pnbfr")) | {"q"}
+
+# commands this music app can't do. ignored in the TUI, an error on the command line
+UNSUPPORTED = {key: label for key, _, label in COMMANDS if key not in player.KEYS}
 
 # shared state dict, both the input thread and display loop read-write this
 # using a dict (mutable) means the thread can update values in-place and
@@ -37,41 +36,40 @@ def process_command(cmd: str) -> bool:
         return False
 
     action = parts[0]
+    if action in UNSUPPORTED:
+        return False
 
     if action == "p":
-        data = get_current_track()
-        if data and data.get("is_playing"):
-            pause()
+        track = player.get_current_track()
+        if track and track.is_playing:
+            player.pause()
         else:
-            play()
+            player.play()
 
     elif action == "n":
-        next_track()
+        player.next_track()
         state["search_results"] = None # clear results on track change
 
     elif action == "b":
-        previous_track()
+        player.previous_track()
         state["search_results"] = None # clear results on track change
 
     elif action == "f":
-        data = get_current_track()
-        current_shuffle = data.get("shuffle_state", False) if data else False
-        toggle_shuffle(not current_shuffle)
+        track = player.get_current_track()
+        player.toggle_shuffle(not (track and track.shuffle))
 
     elif action == "r":
         # cycle: off → context → track → off
         REPEAT_CYCLE = {"off": "context", "context": "track", "track": "off"}
-        data = get_current_track()
-        current_repeat = data.get("repeat_state", "off") if data else "off"
-        next_mode = REPEAT_CYCLE.get(current_repeat, "off")
-        toggle_repeat(next_mode)
+        track = player.get_current_track()
+        player.toggle_repeat(REPEAT_CYCLE[track.repeat if track else "off"])
 
     elif action == "v":
         if len(parts) >= 2:
             try:
                 level = int(parts[1])
                 if 0 <= level <= 100:
-                    set_volume(level)
+                    player.set_volume(level)
             except ValueError:
                 pass
 
@@ -79,7 +77,7 @@ def process_command(cmd: str) -> bool:
         if len(parts) >= 2:
             query   = " ".join(parts[1:])
             # search for tracks, albums, and playlists at once
-            results = search(query, search_type="track,album,playlist", limit=5)
+            results = player.search(query, search_type="track,album,playlist", limit=5)
 
             # build a unified, flat list with type metadata
             unified = []
@@ -137,10 +135,10 @@ def process_command(cmd: str) -> bool:
                     selected = items[choice - 1]
                     if selected["type"] == "track":
                         # play within album context so next/previous/autoplay work
-                        play_track_in_context(selected["uri"])
+                        player.play_track_in_context(selected["uri"])
                     else:
                         # albums and playlists need context_uri
-                        play_context_uri(selected["uri"])
+                        player.play_context_uri(selected["uri"])
                     state["search_results"] = None  # close results after playing
             except ValueError:
                 pass
@@ -150,13 +148,13 @@ def process_command(cmd: str) -> bool:
 
 @click.group()
 def cli():
-    """Spotify Terminal CLI"""
+    """control your music from the terminal"""
     pass
 
 
 @cli.command("run")
 def run_cmd():
-    """Launch the interactive Spotify CLI."""
+    """Launch the TUI."""
 
     cmd_queue    = queue.Queue()   # completed commands ready to execute
     buffer_ref   = [""]            # mutable string holding what's being typed
@@ -220,12 +218,12 @@ def run_cmd():
     # The original terminal content is restored when the Live block exits.
     with Live(console=console, refresh_per_second=4, screen=True) as live:
         try:
-            cached_data = None  # cache last good Spotify response
+            cached_data = None  # cache last good response
 
             while True:
                 # fetch fresh data, fall back to cache if request fails
                 try:
-                    data = get_current_track()
+                    data = player.get_current_track()
                     if data:
                         cached_data = data
                 except Exception:
@@ -234,7 +232,7 @@ def run_cmd():
                 if data is None:
                     live.update(Panel(
                         "[yellow]No active playback detected.[/yellow]\n"
-                        "Open Spotify and play something!",
+                        f"Open {player.NAME} and play something!",
                         border_style="yellow"
                     ))
                 else:
@@ -242,6 +240,7 @@ def run_cmd():
                     # what the user is typing without it being lost on refresh
                     live.update(build_display(
                         data,
+                        player.KEYS,
                         input_buffer=buffer_ref[0],
                         search_results=state["search_results"],
                         search_query=state["search_query"],
@@ -263,43 +262,51 @@ def run_cmd():
 
 # --- standalone commands ---
 
+def require(key: str):
+    """stop with a clear message when the music app can't do this command."""
+    if key in UNSUPPORTED:
+        raise click.ClickException(f"{player.NAME} doesn't support {UNSUPPORTED[key]} here.")
+
 @cli.command("play")
 def play_cmd():
-    play()
+    player.play()
     click.echo("▶  Playback resumed.")
 
 @cli.command("pause")
 def pause_cmd():
-    pause()
+    player.pause()
     click.echo("⏸  Playback paused.")
 
 @cli.command("next")
 def next_cmd():
-    next_track()
+    player.next_track()
     click.echo("⏭  Skipped to next track.")
 
 @cli.command("previous")
 def previous_cmd():
-    previous_track()
+    player.previous_track()
     click.echo("⏮  Previous track.")
 
 @cli.command("volume")
 @click.argument("level", type=click.IntRange(0, 100))
 def volume_cmd(level):
-    set_volume(level)
+    require("v")
+    player.set_volume(level)
     click.echo(f"🔊  Volume set to {level}%.")
 
 @cli.command("shuffle")
 @click.option("--on",  "state", flag_value=True,  default=True)
 @click.option("--off", "state", flag_value=False)
 def shuffle_cmd(state):
-    toggle_shuffle(state)
+    require("f")
+    player.toggle_shuffle(state)
     click.echo(f"🔀  Shuffle {'on' if state else 'off'}.")
 
 @cli.command("repeat")
 @click.argument("mode", type=click.Choice(["track", "context", "off"]))
 def repeat_cmd(mode):
-    toggle_repeat(mode)
+    require("r")
+    player.toggle_repeat(mode)
     click.echo(f"🔁  Repeat set to '{mode}'.")
 
 @cli.command("search")
@@ -309,13 +316,14 @@ def repeat_cmd(mode):
               default="all")
 @click.option("--limit", default=5)
 def search_cmd(query, search_type, limit):
+    require("s")
     # when "all", search tracks + albums + playlists at once
     if search_type == "all":
         api_type = "track,album,playlist"
     else:
         api_type = search_type
 
-    results = search(query, search_type=api_type, limit=limit)
+    results = player.search(query, search_type=api_type, limit=limit)
 
     # build a unified numbered list
     unified = []
@@ -354,9 +362,9 @@ def search_cmd(query, search_type, limit):
         selected = unified[choice - 1]
         if selected["type"] == "track":
             # play within album context so next/previous/autoplay work
-            play_track_in_context(selected["uri"])
+            player.play_track_in_context(selected["uri"])
         else:
-            play_context_uri(selected["uri"])
+            player.play_context_uri(selected["uri"])
         click.echo(f"▶  Now playing: {selected['name']}")
 
 
